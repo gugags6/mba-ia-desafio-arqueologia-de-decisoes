@@ -1,0 +1,47 @@
+@startuml horalis-c2
+!include <C4/C4_Container>
+
+LAYOUT_TOP_DOWN()
+
+title Horalis - C2 - Contêineres
+
+Person(equipe, "Equipe da clínica", "Usa o painel para gerir agenda, pacientes e anexos")
+System_Ext(app_paciente, "App do paciente", "Cliente da API v1. Código fora deste repositório")
+
+System_Boundary(horalis, "Horalis") {
+    Container(nginx, "Servidor web", "nginx 1.27", "Recebe as requisições e serve os arquivos públicos")
+    Container(app, "Aplicação", "PHP 8.2 FPM, Laravel 10", "Painel em Blade e API v1")
+    Container(scheduler, "Scheduler", "PHP 8.2, Laravel schedule:work", "Busca e enfileira os lembretes a cada 10 minutos")
+    Container(worker, "Worker", "PHP 8.2, Laravel queue:work", "Processa a fila e envia os lembretes")
+    ContainerDb(postgres, "Banco de dados", "PostgreSQL 16", "Dados das clínicas, tokens da API e jobs com falha")
+    ContainerDb(redis, "Redis", "Redis 7", "Fila, cache, travas e sessão do painel")
+    ContainerDb(s3, "Armazenamento de anexos", "Armazenamento de objetos, API S3", "Arquivos anexados aos agendamentos")
+}
+
+System_Ext(meta, "Meta - WhatsApp Cloud API", "Canal principal dos lembretes")
+System_Ext(twilio, "Twilio", "Envio de SMS, usado como fallback")
+System_Ext(sentry, "Sentry", "Registro de exceções")
+
+Rel(equipe, nginx, "Acessa o painel", "HTTP, HTML")
+Rel(app_paciente, nginx, "Consome a API v1", "HTTP, JSON")
+Rel(equipe, s3, "Baixa anexos por URL temporária", "HTTP")
+
+Rel(nginx, app, "Encaminha as requisições PHP", "FastCGI, porta 9000")
+Rel(app, postgres, "Lê e grava dados", "SQL, TCP 5432")
+Rel(app, redis, "Guarda sessão e limite de requisições", "Protocolo Redis, TCP 6379")
+Rel(app, s3, "Envia anexos", "API S3 sobre HTTP")
+
+Rel(scheduler, postgres, "Busca as consultas das próximas 24 h", "SQL, TCP 5432")
+Rel(scheduler, redis, "Publica jobs e grava travas", "Protocolo Redis, TCP 6379")
+Rel(worker, redis, "Consome jobs", "Protocolo Redis, TCP 6379")
+Rel(worker, postgres, "Lê o agendamento e grava o envio", "SQL, TCP 5432")
+
+Rel(worker, meta, "Envia lembretes por WhatsApp, se configurado", "HTTPS, JSON")
+Rel(worker, twilio, "Envia lembretes por SMS, se configurado", "HTTPS, formulário")
+
+Rel(app, sentry, "Envia exceções, se houver DSN", "HTTPS")
+Rel(scheduler, sentry, "Envia exceções, se houver DSN", "HTTPS")
+Rel(worker, sentry, "Envia exceções, se houver DSN", "HTTPS")
+
+SHOW_LEGEND()
+@enduml

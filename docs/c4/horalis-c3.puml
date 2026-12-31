@@ -1,0 +1,59 @@
+@startuml horalis-c3
+!include <C4/C4_Component>
+
+LAYOUT_TOP_DOWN()
+
+title Horalis - C3 - Componentes da Aplicação
+
+Container(nginx, "Servidor web", "nginx 1.27", "Recebe as requisições e serve os arquivos públicos")
+
+Container_Boundary(app, "Aplicação") {
+    Component(entrada, "Entrada HTTP", "Middlewares do Laravel, Sanctum", "Sessão, autenticação, CSRF no painel e limite de requisições na API")
+    Component(painel, "Painel", "Controllers, Blade", "Login, agenda, agendamentos, pacientes, anexos, profissionais e lista de espera")
+    Component(api, "API v1", "Controllers, JSON", "Token, horários e agendamentos do paciente")
+    Component(clinicas, "Clínicas", "Middleware, escopo global do Eloquent", "Define a clínica da requisição e filtra as consultas por tenant_id")
+    Component(disponibilidade, "Disponibilidade", "PHP", "Horários livres, conflitos, bloqueios e feriados")
+    Component(anexos, "Anexos", "Laravel Filesystem, Flysystem S3", "Grava no S3 e gera a URL temporária")
+    Component(modelos, "Modelos de dados", "Eloquent", "Acesso ao banco, com CPF e notas clínicas criptografados")
+    Component(eventos, "Eventos de status", "Eventos do Laravel", "Grava log da mudança e, no cancelamento, marca a lista de espera")
+    Component(excecoes, "Tratamento de exceções", "Handler do Laravel, SDK do Sentry", "Captura exceções não tratadas")
+}
+
+ContainerDb(redis, "Redis", "Redis 7", "Fila, cache, travas e sessão do painel")
+ContainerDb(postgres, "Banco de dados", "PostgreSQL 16", "Dados das clínicas, tokens da API e jobs com falha")
+ContainerDb(s3, "Armazenamento de anexos", "Armazenamento de objetos, API S3", "Arquivos anexados aos agendamentos")
+System_Ext(sentry, "Sentry", "Registro de exceções")
+
+Rel(nginx, entrada, "Encaminha as requisições PHP", "FastCGI, porta 9000")
+Rel(entrada, redis, "Guarda sessão e limite de requisições", "Protocolo Redis, TCP 6379")
+Rel(entrada, clinicas, "Aciona após a autenticação", "Middleware tenant")
+Rel(entrada, painel, "Encaminha as rotas do painel", "Rotas web")
+Rel(entrada, api, "Encaminha as rotas da API", "Rotas api")
+Rel(entrada, modelos, "Busca o usuário ou o dono do token", "Eloquent")
+
+Rel(painel, clinicas, "Consulta a clínica atual", "Chamada PHP")
+Rel(api, clinicas, "Consulta a clínica atual e a define no login", "Chamada PHP")
+Rel(painel, disponibilidade, "Verifica bloqueios e conflitos", "Chamada PHP")
+Rel(api, disponibilidade, "Consulta horários livres e conflitos", "Chamada PHP")
+Rel(painel, anexos, "Envia o arquivo e pede a URL", "Chamada PHP")
+Rel(painel, modelos, "Lê e grava dados", "Eloquent")
+Rel(api, modelos, "Lê e grava dados", "Eloquent, com transação ao agendar")
+
+Rel(clinicas, modelos, "Busca a clínica e filtra as consultas", "Eloquent")
+Rel(disponibilidade, modelos, "Lê faixas, bloqueios e agendamentos", "Eloquent")
+Rel(anexos, modelos, "Registra os dados do arquivo", "Eloquent")
+Rel(anexos, s3, "Envia o arquivo", "API S3 sobre HTTP")
+Rel(modelos, eventos, "Avisa a mudança de status", "Evento síncrono")
+Rel(eventos, modelos, "Marca a lista de espera", "Eloquent")
+Rel(modelos, postgres, "Lê e grava dados", "SQL, TCP 5432")
+Rel(excecoes, sentry, "Envia exceções, se houver DSN", "HTTPS")
+
+note as nota_lembretes
+  Os lembretes (app/Lembretes, app/Jobs) e os comandos
+  (app/Console/Commands) usam o mesmo código, mas não
+  atendem requisições neste contêiner. O envio roda no
+  Worker, e o enfileiramento, no Scheduler (ver C2).
+end note
+
+SHOW_LEGEND()
+@enduml
